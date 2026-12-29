@@ -805,35 +805,61 @@ def normalize_date(date_str: str) -> str:
             return f"{parts[0]}/{int(parts[1]):02d}/{int(parts[2]):02d}"
     return date_str
 
-DATE_RE = r"(\d{4}/\d{1,2}/\d{1,2}|\d{1,2}/\d{1,2}/\d{4})"
+DATE_RE = r"(\d{4}年\d{1,2}月\d{1,2}日|\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4}|\d{4}[/-]\d{1,2}[/-]\d{1,2}|\d{1,2}/\d{1,2}/\d{4})"
 
-# 获取过期日期
-DATE_RE = r"(\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4}|\d{1,2}/\d{1,2}/\d{4}|\d{4}-\d{2}-\d{2})"
-def extract_expiry_date(page_source: str) -> str:
+MONTH_MAP = {
+    "jan": 1, "january": 1, "feb": 2, "february": 2, "mar": 3, "march": 3,
+    "apr": 4, "april": 4, "may": 5, "jun": 6, "june": 6,
+    "jul": 7, "july": 7, "aug": 8, "august": 8, "sep": 9, "september": 9,
+    "oct": 10, "october": 10, "nov": 11, "november": 11, "dec": 12, "december": 12,
+}
+
+def normalize_date(date_str: str) -> str:
+    s = date_str.strip()
+    m = re.match(r"^(\d{4})年(\d{1,2})月(\d{1,2})日$", s)
+    if m:
+        return f"{int(m.group(1)):04d}/{int(m.group(2)):02d}/{int(m.group(3)):02d}"
+
+    m = re.match(r"^(\d{4})[/-](\d{1,2})[/-](\d{1,2})$", s)
+    if m:
+        return f"{int(m.group(1)):04d}/{int(m.group(2)):02d}/{int(m.group(3)):02d}"
+
+    m = re.match(r"^(\d{1,2})/(\d{1,2})/(\d{4})$", s)
+    if m:
+        return f"{int(m.group(3)):04d}/{int(m.group(1)):02d}/{int(m.group(2)):02d}"
+
+    m = re.match(r"^(\d{1,2})\s+([A-Za-z]{3,9})\s+(\d{4})$", s)
+    if m:
+        month = MONTH_MAP.get(m.group(2).lower())
+        if month:
+            return f"{int(m.group(3)):04d}/{month:02d}/{int(m.group(1)):02d}"
+    return s
+
+def extract_expiry_date(text: str) -> str:
     patterns = [
-        r"[Ee]xpires\s*[:\-]?\s*" + DATE_RE,   # 优先匹配包含 "Expires" 的
-        DATE_RE,                                # 兜底匹配
+        DATE_RE + r"\s*到期",
+        r"(?:[Ee]xpires|到期时间?)\s*[:：\-]?\s*" + DATE_RE,
+        DATE_RE,
     ]
-    
     for pattern in patterns:
-        match = re.search(pattern, page_source)
+        match = re.search(pattern, text)
         if match:
-            # match.group(1) 现在能准确拿到完整的日期字符串
             return normalize_date(match.group(1))
-            
     return None
 
-# 优先从 DOM 的 st-meta 元素提取到期日期 (不依赖页面语言)
 def get_expiry_from_dom(sb) -> str:
-    for selector in ['span.st-meta', '.st-meta', '[class*="st-meta"]']:
+    for selector in ["span.st-meta", ".st-meta", '[class*="st-meta"]']:
         try:
-            if sb.is_element_present(selector):
-                match = re.search(DATE_RE, sb.get_text(selector))
-                if match:
-                    return normalize_date(match.group(1))
+            els = sb.driver.find_elements("css selector", selector)
+            for el in els:
+                txt = (el.text or el.get_attribute("textContent") or "").strip()
+                expiry = extract_expiry_date(txt)
+                if expiry:
+                    return expiry
         except Exception:
             pass
     return None
+
 
 SCRIPT_VERSION = "2026-12-26-ad-close-v3"
 
