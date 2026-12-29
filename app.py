@@ -973,32 +973,36 @@ def main():
         else:
             print("⚠️ 未能提取当前到期日期")
 
-        # 寻找外部续期按钮
+                # 寻找外部续期按钮（兼容中英文）
         outer_renew_selector = None
         countdown_text = None
         possible_selectors = [
-            'type:button("Renew free plan")',
+            'button:contains("续期 4 天")',
+            'button:contains("续期")',
             'button:contains("Renew free plan")',
+            'button.btn.btn-primary.btn-sm',
             '[class*="btn btn-primary btn-sm"]',
         ]
 
         for selector in possible_selectors:
             try:
                 if sb.is_element_visible(selector):
-                    button_text = sb.get_text(selector)
-                    print(button_text)
-                    # "Renew in HH:MM:SS" / "Renewal cooldown HH:MM:SS" 都表示冷却中, 时间为距可续期的剩余时长
+                    button_text = sb.get_text(selector).strip()
+                    # 英文冷却倒计时
                     match = re.search(r"(?:Renew in|Renewal cooldown)\s+(\d{1,2}:\d{2}:\d{2})", button_text, re.I)
-                    if match:
-                        countdown_text = match.group(1)
+                    # 中文冷却倒计时（预留）
+                    cn_match = re.search(r"(\d{1,2}:\d{2}:\d{2})\s*后(?:可)?续期", button_text)
+                    if match or cn_match:
+                        countdown_text = (match or cn_match).group(1)
                         print(f"⏳ 续期冷却中, 未到续期时间: '{button_text}'")
                         break
-                    elif "Renew" in button_text:
+                    elif "Renew" in button_text or "续期" in button_text:
                         outer_renew_selector = selector
                         print(f"✅ 续期按钮可用: '{button_text}'")
                         break
-            except Exception as e:
+            except Exception:
                 pass
+
 
         # 点击外部续期按钮等待弹窗
         if outer_renew_selector:
@@ -1065,24 +1069,29 @@ def main():
                 send_telegram_message(format_notification("❌ 续期失败", error="Turnstile 验证未通过"))
                 return
 
-            # 点击续期按钮
-            print("⏳ 等待续期按钮可用并点击...")
-            time.sleep(5) 
-
+            # 等待弹窗里的「续期 4 天」按钮解除 disabled 状态并点击
+            print("⏳ 等待弹窗续期按钮可用并点击...")
+            modal_btn = '#renew-dialog button.btn-primary'
             modal_button_clicked = False
-            try:
-                selector = 'div[role="dialog"] button.btn-primary' 
-                sb.click(selector, timeout=8)
-                modal_button_clicked = True
-                print("✅ 已点击续期按钮")
-            except Exception as e:
-                print(f"续期按钮点击失败: {e}")
+            deadline = time.time() + 15
+            while time.time() < deadline:
+                try:
+                    is_disabled = sb.driver.execute_script(
+                        "var b = document.querySelector(arguments[0]); return !b || b.disabled;",
+                        modal_btn,
+                    )
+                    if not is_disabled:
+                        sb.click(modal_btn, timeout=5)
+                        modal_button_clicked = True
+                        print("✅ 已点击弹窗「续期 4 天」按钮")
+                        break
+                except Exception as e:
+                    pass
+                time.sleep(0.5)
 
-            sb.sleep(5)
-            sb.refresh()
-            print("⏳ 等待新的过期时间...")
-            sb.wait_for_ready_state_complete()
-            sb.sleep(3)
+            if not modal_button_clicked:
+                print("⚠️ 弹窗续期按钮仍处于 disabled 或点击失败")
+
 
             # 提取新的到期日期和倒计时
             try:
