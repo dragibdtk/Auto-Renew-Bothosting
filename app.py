@@ -988,6 +988,7 @@ def main():
             try:
                 if sb.is_element_visible(selector):
                     button_text = sb.get_text(selector).strip()
+                    print(button_text)
                     # 英文冷却倒计时
                     match = re.search(r"(?:Renew in|Renewal cooldown)\s+(\d{1,2}:\d{2}:\d{2})", button_text, re.I)
                     # 中文冷却倒计时（预留）
